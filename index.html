@@ -6571,6 +6571,20 @@
       }
 
       function stepVoidRift(h, dt) {
+        if (h.phase === "wait") {
+          h.delay -= dt;
+          if (player) {
+            h.ang = Math.atan2(player.y - h.y, player.x - h.x);
+            h.aimX = player.x;
+            h.aimY = player.y;
+          }
+          if (h.delay <= 0) {
+            h.phase = "open";
+            h.t = 0;
+            playSfx("rift_open");
+          }
+          return;
+        }
         h.t += dt;
         if (h.phase === "open") {
           const follow = 1 - Math.exp(-0.85 * dt);
@@ -6670,6 +6684,70 @@
         });
       }
 
+      function spawnScriptRift(x, y, delay) {
+        soulHazards.push({
+          kind: "rift",
+          x, y,
+          ang: player ? Math.atan2(player.y - y, player.x - x) : 0,
+          lockAng: 0,
+          phase: delay > 0 ? "wait" : "open",
+          t: 0,
+          delay: delay || 0,
+          open: 0.64,
+          fire: 0.72,
+          close: 0.2,
+          len: 640,
+          half: 22,
+          aimX: player ? player.x : x,
+          aimY: player ? player.y : y,
+        });
+        if (!(delay > 0)) playSfx("rift_open");
+      }
+
+      const COSMIC_RAY_SCRIPT = [
+        { at: 0.35, type: "edge", side: 0, count: 3, stagger: 0.2 },
+        { at: 2.9, type: "edge", side: 2, count: 3, stagger: 0.2 },
+        { at: 5.5, type: "corners", stagger: 0.18 },
+        { at: 8.2, type: "edge", side: 3, count: 4, stagger: 0.16 },
+        { at: 10.8, type: "cardinal", stagger: 0.2 },
+        { at: 13.15, type: "edge", side: 1, count: 3, stagger: 0.2 },
+      ];
+
+      function fireCosmicMove(move) {
+        const box = soulBox();
+        const inset = 24;
+        const edgePoint = (side, u) => {
+          if (side === 0) return [box.x + box.w * u, box.y + inset];
+          if (side === 1) return [box.x + box.w - inset, box.y + box.h * u];
+          if (side === 2) return [box.x + box.w * u, box.y + box.h - inset];
+          return [box.x + inset, box.y + box.h * u];
+        };
+        if (move.type === "edge") {
+          for (let i = 0; i < move.count; i++) {
+            const u = (i + 1) / (move.count + 1);
+            const p = edgePoint(move.side, u);
+            spawnScriptRift(p[0], p[1], i * move.stagger);
+          }
+          return;
+        }
+        const cx = box.x + box.w / 2;
+        const cy = box.y + box.h / 2;
+        const pts = move.type === "corners"
+          ? [
+            [box.x + inset, box.y + inset],
+            [box.x + box.w - inset, box.y + inset],
+            [box.x + box.w - inset, box.y + box.h - inset],
+            [box.x + inset, box.y + box.h - inset],
+          ]
+          : [
+            [cx, box.y + inset],
+            [box.x + box.w - inset, cy],
+            [cx, box.y + box.h - inset],
+            [box.x + inset, cy],
+          ];
+        pts.forEach((p, i) => spawnScriptRift(p[0], p[1], i * move.stagger));
+      }
+
       function stepSoulSetpiece(dt, id) {
         if (id === "snake") {
           abyssal.serpentCd = (abyssal.serpentCd == null ? 0.28 : abyssal.serpentCd) - dt;
@@ -6680,10 +6758,11 @@
             spawnSoulSerpent(second.side, 0.94);
           }
         } else if (id === "pinch") {
-          abyssal.riftCd = (abyssal.riftCd == null ? 0.35 : abyssal.riftCd) - dt;
-          if (abyssal.riftCd <= 0) {
-            abyssal.riftCd = 2.75;
-            spawnVoidRift();
+          if (abyssal.rayScript == null) abyssal.rayScript = 0;
+          const move = COSMIC_RAY_SCRIPT[abyssal.rayScript];
+          if (move && abyssal.p2Time >= move.at) {
+            fireCosmicMove(move);
+            abyssal.rayScript += 1;
           }
         } else if (id === "diamonds") {
           abyssal.cometCd = (abyssal.cometCd == null ? 0.45 : abyssal.cometCd) - dt;
@@ -6914,7 +6993,9 @@
         const ang = h.phase === "fire" || h.phase === "close" ? (h.lockAng != null ? h.lockAng : h.ang) : h.ang;
         const open = h.kind === "wheel"
           ? (h.open || 0)
-          : h.phase === "open" ? Math.min(1, h.t / h.open) : h.phase === "close" ? Math.max(0, 1 - h.t / h.close) : 1;
+          : h.phase === "wait" ? 0.15
+          : h.phase === "open" ? Math.min(1, h.t / h.open)
+          : h.phase === "close" ? Math.max(0, 1 - h.t / h.close) : 1;
         const flash = h.kind === "wheel" && (abyssal.orbitFlash || 0) > 0;
         ctx.save();
         ctx.translate(h.x, h.y);
@@ -7156,6 +7237,7 @@
           abyssal.orbitSpin = (Math.random() < 0.5 ? -1 : 1) * 0.72;
           abyssal.orbitFlip = 1.2;
           abyssal.orbitRadius = 90;
+          abyssal.rayScript = 0;
           if (id === "orbit") beginOrbitRifts();
         }
         abyssal.p2Time += dt;
@@ -7166,7 +7248,7 @@
           const rates = {
             ring: 0.34, aimed: 0.46, snake: 0.62, walls: 0.24, spiral: 0.32,
             cross: 0.4, rain: 0.36, orbit: 0.32, pinch: 0.22, diamonds: 0.68,
-            lanes: 0.36, weave: 0.42, flower: 0.34, pendulum: 0.52, grid: 0.44,
+            lanes: 0.36, weave: 0.42, flower: 0.34, pendulum: 0.52, grid: 1.55,
             helix: 0.42, knives: 0.46, curtain: 0.28, stars: 0.9, judgement: 0.52,
           };
           const rate = rates[id] || 0.28;
@@ -7270,15 +7352,15 @@
         }
 
         if (id === "grid") {
-          const holeX = sweepX(7.2, 100);
-          const holeY = sweepY(7.6, 90);
-          for (let x = box.x; x <= box.x + box.w; x += 26) {
-            if (Math.abs(x - holeX) < 86) continue;
-            shot(x, box.y - 12, 0, 108, "#e9d5ff");
+          const holeX = sweepX(14, 70);
+          const holeY = sweepY(16, 50);
+          for (let x = box.x; x <= box.x + box.w; x += 22) {
+            if (Math.abs(x - holeX) < 130) continue;
+            shot(x, box.y - 12, 0, 230, "#e9d5ff");
           }
-          for (let y = box.y; y <= box.y + box.h; y += 26) {
-            if (Math.abs(y - holeY) < 78) continue;
-            shot(box.x - 12, y, 102, 0, "#ddd6fe");
+          for (let y = box.y; y <= box.y + box.h; y += 22) {
+            if (Math.abs(y - holeY) < 100) continue;
+            shot(box.x - 12, y, 280, 0, "#ddd6fe");
           }
           return;
         }
