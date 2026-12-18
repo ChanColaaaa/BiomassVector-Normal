@@ -6455,7 +6455,7 @@
           phase: "wait",
           t: 0,
           delay: delay || 0,
-          charge: 1.05,
+          charge: 1.15,
           lunge: 0.34,
           fade: 0.28,
           length: 40,
@@ -6467,8 +6467,24 @@
       }
 
       function beginOrbitRifts() {
+        const box = soulBox();
+        const cx = box.x + box.w / 2;
+        const cy = box.y + box.h / 2;
         for (let i = 0; i < 3; i++) {
-          soulHazards.push({ kind: "wheel", i, n: 3, phase: "arm", x: 0, y: 0, ang: 0, len: 240, half: 12, open: 0 });
+          soulHazards.push({
+            kind: "wheel",
+            i,
+            n: 3,
+            phase: "arm",
+            x: cx,
+            y: cy,
+            ang: 0,
+            len: 640,
+            half: 32,
+            open: 0,
+            aimX: player ? player.x : cx,
+            aimY: player ? player.y : cy,
+          });
         }
       }
 
@@ -6589,63 +6605,66 @@
         const box = soulBox();
         const cx = box.x + box.w / 2;
         const cy = box.y + box.h / 2;
-        const target = Math.min(box.w, box.h) * 0.38;
-        if (abyssal.orbitRadius == null) abyssal.orbitRadius = 90;
-        abyssal.orbitRadius += (target - abyssal.orbitRadius) * Math.min(1, dt * 1.15);
-        const radius = abyssal.orbitRadius;
-        const emerged = radius > 150;
+        const rx = box.w * 0.46;
+        const ry = box.h * 0.44;
         abyssal.wheelT = (abyssal.wheelT || 0) + dt;
-        const cycle = 2.55;
-        const u = abyssal.wheelT % cycle;
-        let phase = "arm";
-        let local = u;
-        if (u >= 0.95 && u < 1.85) {
-          phase = "fire";
-          local = u - 0.95;
-        } else if (u >= 1.85) {
-          phase = "cool";
-          local = u - 1.85;
-        }
-        if (phase === "cool") {
-          abyssal.orbitFlip -= dt;
-          if (abyssal.orbitFlip <= 0) {
-            abyssal.orbitSpin = -(abyssal.orbitSpin || 0.72);
-            abyssal.orbitFlip = 1.35 + Math.random() * 1.7;
-            abyssal.orbitFlash = 0.24;
-            playSfx("rift_turn");
-          }
+        abyssal.orbitFlip = (abyssal.orbitFlip == null ? 2.1 : abyssal.orbitFlip) - dt;
+        if (abyssal.orbitFlip <= 0) {
+          abyssal.orbitSpin = -(abyssal.orbitSpin || 0.5);
+          abyssal.orbitFlip = 2.1 + Math.random() * 1.5;
+          abyssal.orbitFlash = 0.22;
+          playSfx("rift_turn");
         }
         if ((abyssal.orbitFlash || 0) > 0) abyssal.orbitFlash -= dt;
-        if (abyssal.wheelPhase !== phase && phase === "fire" && emerged) {
-          playSfx("rift_fire");
-          triggerScreenShake(5, 0.12);
-        }
-        if (abyssal.wheelPhase !== phase && phase === "arm") playSfx("rift_open");
-        abyssal.wheelPhase = phase;
-        abyssal.orbitAng = (abyssal.orbitAng || 0) + (abyssal.orbitSpin || 0.72) * dt;
+        abyssal.orbitAng = (abyssal.orbitAng || 0) + (abyssal.orbitSpin || 0.5) * dt;
+        const cycle = 2.35;
+        const arm = 1.05;
+        const fireDur = 0.82;
+        const follow = 1 - Math.exp(-0.85 * dt);
         wheels.forEach((h) => {
-          const live = abyssal.orbitAng + (Math.PI * 2 * h.i) / h.n;
-          if (phase === "fire" && emerged) {
+          const u = (abyssal.wheelT + h.i * 0.2) % cycle;
+          let phase = "arm";
+          let local = u;
+          if (u >= arm && u < arm + fireDur) {
+            phase = "fire";
+            local = u - arm;
+          } else if (u >= arm + fireDur) {
+            phase = "cool";
+            local = u - arm - fireDur;
+          }
+          const live = abyssal.orbitAng + (Math.PI * 2 * h.i) / 3;
+          const px = cx + Math.cos(live) * rx;
+          const py = cy + Math.sin(live) * ry;
+          const tx = player ? player.x : cx;
+          const ty = player ? player.y : cy;
+          if (phase !== "fire") {
+            h.aimX += (tx - h.aimX) * follow;
+            h.aimY += (ty - h.aimY) * follow;
+          }
+          if (phase === "fire") {
             if (h.phase !== "fire") {
-              h.lockAng = live;
-              h.lockX = cx + Math.cos(live) * radius;
-              h.lockY = cy + Math.sin(live) * radius;
+              h.lockAng = Math.atan2(h.aimY - py, h.aimX - px);
+              h.lockX = px;
+              h.lockY = py;
+              h.len = rayReach(px, py, h.lockAng);
+              playSfx("rift_fire");
+              triggerScreenShake(4, 0.08);
             }
             h.phase = "fire";
-            h.ang = h.lockAng;
             h.x = h.lockX;
             h.y = h.lockY;
+            h.ang = h.lockAng;
             h.open = 1;
           } else {
             h.phase = phase;
-            h.ang = live;
-            h.x = cx + Math.cos(live) * radius;
-            h.y = cy + Math.sin(live) * radius;
-            h.open = phase === "arm" ? Math.min(1, local / 0.95) : Math.max(0.15, 1 - local / 0.45);
+            h.x = px;
+            h.y = py;
+            h.ang = Math.atan2(h.aimY - py, h.aimX - px);
+            h.len = rayReach(px, py, h.ang);
+            h.open = phase === "arm" ? Math.min(1, local / arm) : 0.3;
           }
-          h.len = emerged ? 220 : 40;
-          h.half = 15;
-          if (emerged && phase === "fire" && player && distToRay(player.x, player.y, h.x, h.y, h.ang, h.len) <= h.half + player.hitboxRadius) {
+          h.half = 32;
+          if (phase === "fire" && player && distToRay(player.x, player.y, h.x, h.y, h.ang, h.len) <= h.half + player.hitboxRadius) {
             damagePlayer(1, { rayTick: true });
           }
         });
@@ -6657,8 +6676,8 @@
           if (abyssal.serpentCd <= 0) {
             abyssal.serpentCd = 2.6;
             const first = spawnSoulSerpent(-1, 0);
-            const second = spawnSoulSerpent(first.side, 0.42);
-            spawnSoulSerpent(second.side, 0.84);
+            const second = spawnSoulSerpent(first.side, 0.52);
+            spawnSoulSerpent(second.side, 0.94);
           }
         } else if (id === "pinch") {
           abyssal.riftCd = (abyssal.riftCd == null ? 0.35 : abyssal.riftCd) - dt;
@@ -6729,22 +6748,27 @@
         });
       }
 
+      function cometRingOrigin(h) {
+        return {
+          x: h.tx - Math.cos(h.ang) * 74,
+          y: h.ty - Math.sin(h.ang) * 74,
+        };
+      }
+
+      function cometRingGap(h) {
+        return h.ang + Math.PI + h.side * 0.6;
+      }
+
       function burstComet(h) {
-        const box = soulBox();
-        const gap = cometGapAt(h);
-        const back = h.ang + Math.PI;
-        if (cometTravelVertical(h)) {
-          const vy = Math.sin(back) >= 0 ? 250 : -250;
-          for (let x = box.x + 10; x <= box.x + box.w - 10; x += 36) {
-            if (Math.abs(x - gap) < 88) continue;
-            soulShot(x, h.ty, 0, vy, "#fde68a", 3.3, 4.4);
-          }
-        } else {
-          const vx = Math.cos(back) >= 0 ? 250 : -250;
-          for (let y = box.y + 10; y <= box.y + box.h - 10; y += 36) {
-            if (Math.abs(y - gap) < 80) continue;
-            soulShot(h.tx, y, vx, 0, "#fde68a", 3.3, 4.4);
-          }
+        const origin = cometRingOrigin(h);
+        const open = cometRingGap(h);
+        const n = 16;
+        const wedge = 1.2;
+        for (let i = 0; i < n; i++) {
+          const a = (Math.PI * 2 * i) / n;
+          if (Math.abs(soulAngDiff(a, open)) < wedge * 0.5) continue;
+          const spd = 108 + (i / n) * 86;
+          soulShot(origin.x, origin.y, Math.cos(a) * spd, Math.sin(a) * spd, "#fde68a", 3.4, 4.8);
         }
       }
 
@@ -6787,8 +6811,9 @@
       }
 
       function drawComet(h) {
-        const gap = cometGapAt(h);
-        const vertical = cometTravelVertical(h);
+        const origin = cometRingOrigin(h);
+        const gap = cometRingGap(h);
+        const wedge = 1.2;
         ctx.save();
         ctx.strokeStyle = "rgba(253, 230, 138, 0.85)";
         ctx.setLineDash([18, 12]);
@@ -6799,24 +6824,15 @@
         ctx.lineTo(h.tx, h.ty);
         ctx.stroke();
         ctx.setLineDash([]);
-        ctx.globalAlpha = 0.95;
+        ctx.globalAlpha = 0.9;
         ctx.strokeStyle = "#7dd3fc";
-        ctx.lineWidth = 3;
-        if (vertical) {
-          ctx.beginPath();
-          ctx.moveTo(gap - 88, h.ty);
-          ctx.lineTo(gap - 70, h.ty);
-          ctx.moveTo(gap + 70, h.ty);
-          ctx.lineTo(gap + 88, h.ty);
-          ctx.stroke();
-        } else {
-          ctx.beginPath();
-          ctx.moveTo(h.tx, gap - 80);
-          ctx.lineTo(h.tx, gap - 62);
-          ctx.moveTo(h.tx, gap + 62);
-          ctx.lineTo(h.tx, gap + 80);
-          ctx.stroke();
-        }
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.moveTo(origin.x, origin.y);
+        ctx.lineTo(origin.x + Math.cos(gap - wedge * 0.5) * 150, origin.y + Math.sin(gap - wedge * 0.5) * 150);
+        ctx.moveTo(origin.x, origin.y);
+        ctx.lineTo(origin.x + Math.cos(gap + wedge * 0.5) * 150, origin.y + Math.sin(gap + wedge * 0.5) * 150);
+        ctx.stroke();
         if (h.phase === "fly" || h.phase === "burst") {
           const dx = h.hx - h.x;
           const dy = h.hy - h.y;
@@ -7353,14 +7369,12 @@
         }
 
         if (id === "pendulum") {
-          const ang = Math.sin(t * 0.72) * 0.82;
-          const reachX = box.w * 0.3;
-          for (let i = 0; i < 7; i++) {
-            if (i === 3) continue;
-            const along = (i + 1) / 8;
-            const px = cx + Math.sin(ang) * reachX * along;
-            const py = box.y + 30 + along * 34;
-            shot(px, py, Math.sin(ang) * 22, 108, "#fecaca");
+          const sweep = soulTri(t, 5.8);
+          const gapX = box.x + 80 + sweep * (box.w - 160);
+          const gap = 136;
+          for (let x = box.x - 70; x <= box.x + box.w + 70; x += 22) {
+            if (Math.abs(x - gapX) < gap * 0.5) continue;
+            shot(x, box.y - 18, 0, 128, "#fecaca");
           }
           return;
         }
