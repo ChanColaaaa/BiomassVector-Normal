@@ -6402,7 +6402,7 @@
       const SOUL_TITLES = {
         ring: "RING GAP", aimed: "FAN", snake: "SERPENT", walls: "MOVING WALL",
         spiral: "SPIRAL", cross: "TURNING CROSS", rain: "ORBIT RAIN", orbit: "RIFT WHEEL",
-        pinch: "COSMIC RAY", diamonds: "DIAMONDS", lanes: "SHIFTING LANE", weave: "WEAVE",
+        pinch: "COSMIC RAY", diamonds: "COMET", lanes: "SHIFTING LANE", weave: "WEAVE",
         flower: "FLOWER", pendulum: "PENDULUM", grid: "SLIDING GRID", helix: "HELIX",
         knives: "KNIVES", curtain: "CURTAIN", stars: "CORNER STARS", judgement: "JUDGEMENT",
       };
@@ -6481,11 +6481,13 @@
           ang, lockAng: ang,
           phase: "open",
           t: 0,
-          open: 0.8,
-          fire: 0.62,
-          close: 0.24,
+          open: 1.05,
+          fire: 1.22,
+          close: 0.28,
           len: 640,
-          half: 13,
+          half: 26,
+          aimX: player ? player.x : p.x + 120,
+          aimY: player ? player.y : p.y,
         });
         playSfx("rift_open");
       }
@@ -6555,7 +6557,12 @@
       function stepVoidRift(h, dt) {
         h.t += dt;
         if (h.phase === "open") {
-          if (player) h.ang = Math.atan2(player.y - h.y, player.x - h.x);
+          const follow = 1 - Math.exp(-0.85 * dt);
+          const tx = player ? player.x : h.aimX;
+          const ty = player ? player.y : h.aimY;
+          h.aimX += (tx - h.aimX) * follow;
+          h.aimY += (ty - h.aimY) * follow;
+          h.ang = Math.atan2(h.aimY - h.y, h.aimX - h.x);
           h.len = rayReach(h.x, h.y, h.ang);
           if (h.t >= h.open) {
             h.phase = "fire";
@@ -6582,18 +6589,22 @@
         const box = soulBox();
         const cx = box.x + box.w / 2;
         const cy = box.y + box.h / 2;
-        const radius = Math.min(box.w, box.h) * 0.2;
+        const target = Math.min(box.w, box.h) * 0.38;
+        if (abyssal.orbitRadius == null) abyssal.orbitRadius = 90;
+        abyssal.orbitRadius += (target - abyssal.orbitRadius) * Math.min(1, dt * 1.15);
+        const radius = abyssal.orbitRadius;
+        const emerged = radius > 150;
         abyssal.wheelT = (abyssal.wheelT || 0) + dt;
-        const cycle = 1.9;
+        const cycle = 2.55;
         const u = abyssal.wheelT % cycle;
         let phase = "arm";
         let local = u;
-        if (u >= 0.82 && u < 1.16) {
+        if (u >= 0.95 && u < 1.85) {
           phase = "fire";
-          local = u - 0.82;
-        } else if (u >= 1.16) {
+          local = u - 0.95;
+        } else if (u >= 1.85) {
           phase = "cool";
-          local = u - 1.16;
+          local = u - 1.85;
         }
         if (phase === "cool") {
           abyssal.orbitFlip -= dt;
@@ -6605,7 +6616,7 @@
           }
         }
         if ((abyssal.orbitFlash || 0) > 0) abyssal.orbitFlash -= dt;
-        if (abyssal.wheelPhase !== phase && phase === "fire") {
+        if (abyssal.wheelPhase !== phase && phase === "fire" && emerged) {
           playSfx("rift_fire");
           triggerScreenShake(5, 0.12);
         }
@@ -6614,7 +6625,7 @@
         abyssal.orbitAng = (abyssal.orbitAng || 0) + (abyssal.orbitSpin || 0.72) * dt;
         wheels.forEach((h) => {
           const live = abyssal.orbitAng + (Math.PI * 2 * h.i) / h.n;
-          if (phase === "fire") {
+          if (phase === "fire" && emerged) {
             if (h.phase !== "fire") {
               h.lockAng = live;
               h.lockX = cx + Math.cos(live) * radius;
@@ -6630,11 +6641,11 @@
             h.ang = live;
             h.x = cx + Math.cos(live) * radius;
             h.y = cy + Math.sin(live) * radius;
-            h.open = phase === "arm" ? Math.min(1, local / 0.82) : Math.max(0.15, 1 - local / 0.5);
+            h.open = phase === "arm" ? Math.min(1, local / 0.95) : Math.max(0.15, 1 - local / 0.45);
           }
-          h.len = 268;
-          h.half = 12;
-          if (phase === "fire" && player && distToRay(player.x, player.y, h.x, h.y, h.ang, h.len) <= h.half + player.hitboxRadius) {
+          h.len = emerged ? 220 : 40;
+          h.half = 15;
+          if (emerged && phase === "fire" && player && distToRay(player.x, player.y, h.x, h.y, h.ang, h.len) <= h.half + player.hitboxRadius) {
             damagePlayer(1, { rayTick: true });
           }
         });
@@ -6644,15 +6655,22 @@
         if (id === "snake") {
           abyssal.serpentCd = (abyssal.serpentCd == null ? 0.28 : abyssal.serpentCd) - dt;
           if (abyssal.serpentCd <= 0) {
-            abyssal.serpentCd = 2.15;
+            abyssal.serpentCd = 2.6;
             const first = spawnSoulSerpent(-1, 0);
-            spawnSoulSerpent(first.side, 0.58);
+            const second = spawnSoulSerpent(first.side, 0.42);
+            spawnSoulSerpent(second.side, 0.84);
           }
         } else if (id === "pinch") {
           abyssal.riftCd = (abyssal.riftCd == null ? 0.35 : abyssal.riftCd) - dt;
           if (abyssal.riftCd <= 0) {
-            abyssal.riftCd = 2.05;
+            abyssal.riftCd = 2.75;
             spawnVoidRift();
+          }
+        } else if (id === "diamonds") {
+          abyssal.cometCd = (abyssal.cometCd == null ? 0.45 : abyssal.cometCd) - dt;
+          if (abyssal.cometCd <= 0) {
+            abyssal.cometCd = 3.2;
+            spawnComet();
           }
         }
         if (id === "orbit") stepOrbitRifts(dt);
@@ -6660,8 +6678,220 @@
           const h = soulHazards[i];
           if (h.kind === "serpent") stepSerpent(h, dt);
           else if (h.kind === "rift") stepVoidRift(h, dt);
+          else if (h.kind === "comet") stepComet(h, dt);
         }
         soulHazards = soulHazards.filter((h) => !h.dead);
+      }
+
+      function cometTravelVertical(h) {
+        return Math.abs(h.ty - h.y) >= Math.abs(h.tx - h.x);
+      }
+
+      function cometGapAt(h) {
+        const box = soulBox();
+        if (cometTravelVertical(h)) {
+          const raw = h.x + h.side * 168;
+          return Math.max(box.x + 110, Math.min(box.x + box.w - 110, raw));
+        }
+        const raw = h.y + h.side * 140;
+        return Math.max(box.y + 96, Math.min(box.y + box.h - 96, raw));
+      }
+
+      function spawnComet() {
+        const box = soulBox();
+        const vertical = Math.random() < 0.5;
+        const fromMin = Math.random() < 0.5;
+        let x, y, tx, ty;
+        if (vertical) {
+          const lane = box.x + 150 + Math.random() * (box.w - 300);
+          x = lane;
+          y = fromMin ? box.y - 24 : box.y + box.h + 24;
+          tx = lane;
+          ty = fromMin ? box.y + box.h + 18 : box.y - 18;
+        } else {
+          const lane = box.y + 120 + Math.random() * (box.h - 240);
+          y = lane;
+          x = fromMin ? box.x - 24 : box.x + box.w + 24;
+          ty = lane;
+          tx = fromMin ? box.x + box.w + 18 : box.x - 18;
+        }
+        soulHazards.push({
+          kind: "comet",
+          phase: "warn",
+          t: 0,
+          x, y, tx, ty,
+          hx: x, hy: y,
+          ang: Math.atan2(ty - y, tx - x),
+          warn: 0.88,
+          fly: 0.74,
+          side: Math.random() < 0.5 ? 1 : -1,
+          hitR: 30,
+        });
+      }
+
+      function burstComet(h) {
+        const box = soulBox();
+        const gap = cometGapAt(h);
+        const back = h.ang + Math.PI;
+        if (cometTravelVertical(h)) {
+          const vy = Math.sin(back) >= 0 ? 250 : -250;
+          for (let x = box.x + 10; x <= box.x + box.w - 10; x += 36) {
+            if (Math.abs(x - gap) < 88) continue;
+            soulShot(x, h.ty, 0, vy, "#fde68a", 3.3, 4.4);
+          }
+        } else {
+          const vx = Math.cos(back) >= 0 ? 250 : -250;
+          for (let y = box.y + 10; y <= box.y + box.h - 10; y += 36) {
+            if (Math.abs(y - gap) < 80) continue;
+            soulShot(h.tx, y, vx, 0, "#fde68a", 3.3, 4.4);
+          }
+        }
+      }
+
+      function stepComet(h, dt) {
+        h.t += dt;
+        if (h.phase === "warn") {
+          if (h.t >= h.warn) {
+            h.phase = "fly";
+            h.t = 0;
+            playSfx("serpent_lunge");
+          }
+          return;
+        }
+        if (h.phase === "fly") {
+          const u = Math.min(1, h.t / h.fly);
+          const ease = 1 - Math.pow(1 - u, 2);
+          h.hx = h.x + (h.tx - h.x) * ease;
+          h.hy = h.y + (h.ty - h.y) * ease;
+          if (player) {
+            const dx = h.hx - h.x;
+            const dy = h.hy - h.y;
+            const len = Math.hypot(dx, dy) || 1;
+            const along = ((player.x - h.x) * dx + (player.y - h.y) * dy) / (len * len);
+            if (along > 0.62 && along < 1.05) {
+              const qx = h.x + dx * Math.max(0, Math.min(1, along));
+              const qy = h.y + dy * Math.max(0, Math.min(1, along));
+              if (Math.hypot(player.x - qx, player.y - qy) <= h.hitR + player.hitboxRadius) damagePlayer(5);
+            }
+          }
+          if (u >= 1) {
+            h.phase = "burst";
+            h.t = 0;
+            burstComet(h);
+            playSfx("rift_fire");
+            triggerScreenShake(9, 0.22);
+          }
+          return;
+        }
+        if (h.t > 0.45) h.dead = true;
+      }
+
+      function drawComet(h) {
+        const gap = cometGapAt(h);
+        const vertical = cometTravelVertical(h);
+        ctx.save();
+        ctx.strokeStyle = "rgba(253, 230, 138, 0.85)";
+        ctx.setLineDash([18, 12]);
+        ctx.lineWidth = 2.4;
+        ctx.globalAlpha = h.phase === "warn" ? 0.35 + 0.45 * Math.min(1, h.t / h.warn) : 0.3;
+        ctx.beginPath();
+        ctx.moveTo(h.x, h.y);
+        ctx.lineTo(h.tx, h.ty);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.globalAlpha = 0.95;
+        ctx.strokeStyle = "#7dd3fc";
+        ctx.lineWidth = 3;
+        if (vertical) {
+          ctx.beginPath();
+          ctx.moveTo(gap - 88, h.ty);
+          ctx.lineTo(gap - 70, h.ty);
+          ctx.moveTo(gap + 70, h.ty);
+          ctx.lineTo(gap + 88, h.ty);
+          ctx.stroke();
+        } else {
+          ctx.beginPath();
+          ctx.moveTo(h.tx, gap - 80);
+          ctx.lineTo(h.tx, gap - 62);
+          ctx.moveTo(h.tx, gap + 62);
+          ctx.lineTo(h.tx, gap + 80);
+          ctx.stroke();
+        }
+        if (h.phase === "fly" || h.phase === "burst") {
+          const dx = h.hx - h.x;
+          const dy = h.hy - h.y;
+          const seg = Math.hypot(dx, dy) || 1;
+          ctx.globalCompositeOperation = "lighter";
+          for (let i = 0; i < 14; i++) {
+            const u = i / 14;
+            const px = h.hx - dx * u * 0.55;
+            const py = h.hy - dy * u * 0.55;
+            ctx.globalAlpha = (1 - u) * 0.55;
+            ctx.fillStyle = i % 2 ? "#fef9c3" : "#7dd3fc";
+            ctx.beginPath();
+            ctx.arc(px, py, 16 * (1 - u) + 3, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.globalAlpha = 1;
+          const glow = ctx.createRadialGradient(h.hx, h.hy, 4, h.hx, h.hy, 54);
+          glow.addColorStop(0, "#ffffff");
+          glow.addColorStop(0.25, "#fde68a");
+          glow.addColorStop(0.6, "rgba(125,211,252,0.35)");
+          glow.addColorStop(1, "rgba(125,211,252,0)");
+          ctx.fillStyle = glow;
+          ctx.beginPath();
+          ctx.arc(h.hx, h.hy, 54, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = "#fff";
+          ctx.beginPath();
+          ctx.arc(h.hx, h.hy, 10, 0, Math.PI * 2);
+          ctx.fill();
+          void seg;
+        }
+        ctx.restore();
+      }
+
+      function drawCosmicHerald(open, flash) {
+        ctx.save();
+        ctx.fillStyle = "#090414";
+        ctx.strokeStyle = flash ? "#fde68a" : "#ddd6fe";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(16, 0);
+        ctx.lineTo(-6, -26 - open * 8);
+        ctx.lineTo(-42, -16);
+        ctx.lineTo(-62, 0);
+        ctx.lineTo(-42, 16);
+        ctx.lineTo(-6, 26 + open * 8);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = "#140a24";
+        [[-18, -36], [-40, 0], [-18, 36]].forEach((spike) => {
+          ctx.beginPath();
+          ctx.moveTo(spike[0] + 6, spike[1] * 0.28);
+          ctx.lineTo(spike[0] - 18, spike[1]);
+          ctx.lineTo(spike[0] + 4, spike[1] * 0.05);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        });
+        const eye = ctx.createRadialGradient(-2, 0, 2, -2, 0, 18 + open * 6);
+        eye.addColorStop(0, "#ffffff");
+        eye.addColorStop(0.4, flash ? "#fde68a" : "#c4b5fd");
+        eye.addColorStop(1, "rgba(0,0,0,0)");
+        ctx.fillStyle = eye;
+        ctx.beginPath();
+        ctx.ellipse(-2, 0, 8 + open * 4, 12 + open * 7, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#f8fafc";
+        for (let i = 0; i < 7; i++) {
+          const a = elapsed * 1.5 + i;
+          const rr = 20 + (i % 3) * 7;
+          ctx.globalAlpha = 0.35 + 0.5 * Math.sin(elapsed * 4 + i);
+          ctx.fillRect(Math.cos(a) * rr - 1, Math.sin(a) * rr * 0.62, 2.4, 2.4);
+        }
+        ctx.restore();
       }
 
       function drawVoidRift(h) {
@@ -6673,7 +6903,8 @@
         ctx.save();
         ctx.translate(h.x, h.y);
         ctx.rotate(ang);
-        const mw = 16 + open * (h.kind === "wheel" ? 18 : 28);
+        drawCosmicHerald(open, flash);
+        const mw = 22 + open * 10;
         const mh = 8 + open * (h.kind === "wheel" ? 34 : 52);
         ctx.fillStyle = "rgba(3, 0, 10, 0.94)";
         ctx.beginPath();
@@ -6722,7 +6953,7 @@
           beam.addColorStop(0.55, "rgba(125,211,252,0.45)");
           beam.addColorStop(1, "rgba(125,211,252,0)");
           ctx.fillStyle = beam;
-          const half = (h.kind === "wheel" ? 20 : 26) * flick;
+          const half = (h.half ? h.half + 14 : 34) * flick;
           ctx.beginPath();
           ctx.moveTo(mw * 0.3, -5);
           ctx.lineTo(h.len, -half);
@@ -6730,8 +6961,8 @@
           ctx.lineTo(mw * 0.3, 5);
           ctx.closePath();
           ctx.fill();
-          ctx.fillStyle = `rgba(255,255,255,${0.85 * flick})`;
-          ctx.fillRect(mw * 0.5, -2.4, h.len * 0.94, 4.8);
+          ctx.fillStyle = `rgba(255,255,255,${0.9 * flick})`;
+          ctx.fillRect(mw * 0.4, -half * 0.34, h.len * 0.96, half * 0.68);
           ctx.globalAlpha = 0.9;
           ctx.fillStyle = "#fff";
           ctx.beginPath();
@@ -6750,13 +6981,16 @@
         ctx.globalAlpha = fade;
         ctx.lineCap = "round";
         ctx.lineJoin = "round";
-        ctx.strokeStyle = "rgba(49, 16, 92, 0.35)";
-        ctx.lineWidth = 34;
+        ctx.strokeStyle = "rgba(125, 211, 252, 0.28)";
+        ctx.lineWidth = 30;
         ctx.beginPath();
         pts.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
         ctx.stroke();
-        ctx.strokeStyle = "#120814";
-        ctx.lineWidth = 18;
+        ctx.strokeStyle = "#070414";
+        ctx.lineWidth = 16;
+        ctx.stroke();
+        ctx.strokeStyle = "rgba(253, 230, 138, 0.85)";
+        ctx.lineWidth = 2;
         ctx.stroke();
         for (let i = 0; i < pts.length; i++) {
           const p = pts[i];
@@ -6765,13 +6999,14 @@
           ctx.save();
           ctx.translate(p.x, p.y);
           ctx.rotate(ang);
-          ctx.fillStyle = i % 2 ? "#1b1030" : "#2c1848";
+          ctx.fillStyle = i % 2 ? "#12081f" : "#1c1033";
           ctx.beginPath();
-          ctx.ellipse(0, 0, 13, 8, 0, 0, Math.PI * 2);
+          ctx.ellipse(0, 0, 12, 7.5, 0, 0, Math.PI * 2);
           ctx.fill();
-          ctx.fillStyle = i % 2 ? "rgba(125,211,252,0.35)" : "rgba(216,180,254,0.7)";
+          ctx.fillStyle = "#f8fafc";
+          ctx.globalAlpha = 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(elapsed * 6 + i));
           ctx.beginPath();
-          ctx.ellipse(2, 0, 6, 2.6, 0, 0, Math.PI * 2);
+          ctx.arc(2, 0, i % 3 === 0 ? 2.2 : 1.2, 0, Math.PI * 2);
           ctx.fill();
           ctx.restore();
         }
@@ -6781,31 +7016,35 @@
         const jaw = h.phase === "charge" ? h.t / h.charge : h.phase === "lunge" ? 1 : 0.35;
         ctx.translate(head.x, head.y);
         ctx.rotate(hang);
-        ctx.fillStyle = "#07040f";
-        ctx.strokeStyle = "#e9d5ff";
-        ctx.lineWidth = 1.6;
+        ctx.fillStyle = "#070414";
+        ctx.strokeStyle = "#fde68a";
+        ctx.lineWidth = 1.7;
         ctx.beginPath();
-        ctx.moveTo(22, 0);
-        ctx.quadraticCurveTo(0, -16, -18, -11);
-        ctx.lineTo(-12, 0);
-        ctx.lineTo(-18, 11);
-        ctx.quadraticCurveTo(0, 16, 22, 0);
+        ctx.moveTo(26, 0);
+        ctx.quadraticCurveTo(2, -18, -20, -12);
+        ctx.lineTo(-14, 0);
+        ctx.lineTo(-20, 12);
+        ctx.quadraticCurveTo(2, 18, 26, 0);
         ctx.closePath();
         ctx.fill();
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.ellipse(-4, 0, 16, 16, 0, 0, Math.PI * 2);
+        ctx.strokeStyle = "rgba(125,211,252,0.8)";
         ctx.stroke();
         ctx.strokeStyle = "#fde68a";
         ctx.beginPath();
         ctx.moveTo(-2, 3);
-        ctx.lineTo(16, 5 + jaw * 9);
+        ctx.lineTo(18, 6 + jaw * 10);
         ctx.moveTo(-2, -3);
-        ctx.lineTo(16, -5 - jaw * 9);
+        ctx.lineTo(18, -6 - jaw * 10);
         ctx.stroke();
-        ctx.fillStyle = "#fff7ed";
-        ctx.shadowColor = "#fde68a";
-        ctx.shadowBlur = 10;
+        ctx.fillStyle = "#fff";
+        ctx.shadowColor = "#7dd3fc";
+        ctx.shadowBlur = 12;
         ctx.beginPath();
-        ctx.arc(4, -5, 2.3, 0, Math.PI * 2);
-        ctx.arc(4, 5, 2.3, 0, Math.PI * 2);
+        ctx.arc(6, -5, 2.4, 0, Math.PI * 2);
+        ctx.arc(6, 5, 2.4, 0, Math.PI * 2);
         ctx.fill();
         ctx.restore();
         if (h.phase === "charge") {
@@ -6827,6 +7066,7 @@
         for (const h of soulHazards) {
           if (h.kind === "serpent") drawSerpent(h);
           else if (h.kind === "rift" || h.kind === "wheel") drawVoidRift(h);
+          else if (h.kind === "comet") drawComet(h);
         }
       }
 
@@ -6899,18 +7139,19 @@
           abyssal.orbitAng = Math.random() * Math.PI * 2;
           abyssal.orbitSpin = (Math.random() < 0.5 ? -1 : 1) * 0.72;
           abyssal.orbitFlip = 1.2;
+          abyssal.orbitRadius = 90;
           if (id === "orbit") beginOrbitRifts();
         }
         abyssal.p2Time += dt;
         abyssal.p2Acc += dt;
-        const setpiece = id === "snake" || id === "pinch" || id === "orbit";
+        const setpiece = id === "snake" || id === "pinch" || id === "orbit" || id === "diamonds";
         if (setpiece) stepSoulSetpiece(dt, id);
         else {
           const rates = {
-            ring: 0.34, aimed: 0.46, snake: 0.62, walls: 0.24, spiral: 0.3,
-            cross: 0.36, rain: 0.24, orbit: 0.32, pinch: 0.22, diamonds: 0.68,
-            lanes: 0.22, weave: 0.14, flower: 0.34, pendulum: 0.14, grid: 0.28,
-            helix: 0.14, knives: 0.5, curtain: 0.24, stars: 0.85, judgement: 0.2,
+            ring: 0.34, aimed: 0.46, snake: 0.62, walls: 0.24, spiral: 0.32,
+            cross: 0.4, rain: 0.36, orbit: 0.32, pinch: 0.22, diamonds: 0.68,
+            lanes: 0.36, weave: 0.42, flower: 0.34, pendulum: 0.52, grid: 0.44,
+            helix: 0.42, knives: 0.46, curtain: 0.28, stars: 0.9, judgement: 0.52,
           };
           const rate = rates[id] || 0.28;
           if (abyssal.p2Acc >= rate) {
@@ -6957,7 +7198,7 @@
       }
 
       function spawnSoulVolley(id, u) {
-        if (id === "snake" || id === "pinch" || id === "orbit") return;
+        if (id === "snake" || id === "pinch" || id === "orbit" || id === "diamonds") return;
         const box = soulBox();
         const cx = box.x + box.w / 2;
         const cy = box.y + box.h / 2;
@@ -6967,8 +7208,8 @@
         const sweepY = (period, margin) => box.y + margin + soulTri(t, period) * (box.h - margin * 2);
 
         if (id === "walls" || id === "curtain") {
-          const holeX = sweepX(id === "curtain" ? 7.2 : 6.4, 80);
-          const gap = 104;
+          const holeX = sweepX(id === "curtain" ? 7.6 : 7.2, 90);
+          const gap = id === "curtain" ? 132 : 150;
           const step = id === "curtain" ? 16 : 18;
           for (let x = box.x; x <= box.x + box.w; x += step) {
             if (Math.abs(x - holeX) < gap * 0.5) continue;
@@ -6980,7 +7221,7 @@
             const ox = fromLeft ? box.x - 16 : box.x + box.w + 16;
             const dir = fromLeft ? 1 : -1;
             for (let y = box.y; y <= box.y + box.h; y += 18) {
-              if (Math.abs(y - holeY) < 96 * 0.5) continue;
+              if (Math.abs(y - holeY) < 120 * 0.5) continue;
               shot(ox, y, dir * 176, 0, "#fde68a");
             }
           }
@@ -6992,36 +7233,36 @@
           const holeX = cx + Math.cos(ang) * box.w * 0.3;
           const holeY = cy + Math.sin(ang) * box.h * 0.26;
           for (let x = box.x; x <= box.x + box.w; x += 18) {
-            if (Math.abs(x - holeX) < 52) continue;
-            shot(x, box.y - 14, 0, 196, "#f5f3ff");
+            if (Math.abs(x - holeX) < 78) continue;
+            shot(x, box.y - 14, 0, 168, "#f5f3ff");
           }
-          for (let y = box.y; y <= box.y + box.h; y += 18) {
-            if (Math.abs(y - holeY) < 48) continue;
+          for (let y = box.y; y <= box.y + box.h; y += 22) {
+            if (Math.abs(y - holeY) < 74) continue;
             shot(box.x - 14, y, 168, 0, "#c4b5fd");
           }
           return;
         }
 
         if (id === "lanes") {
-          const holeY = sweepY(5.6, 64);
-          for (let y = box.y; y <= box.y + box.h; y += 16) {
-            if (Math.abs(y - holeY) < 50) continue;
-            shot(box.x - 12, y, 196, 0, "#f8fafc");
-            shot(box.x + box.w + 12, y, -196, 0, "#ddd6fe");
+          const holeY = sweepY(6.8, 80);
+          for (let y = box.y; y <= box.y + box.h; y += 22) {
+            if (Math.abs(y - holeY) < 82) continue;
+            shot(box.x - 12, y, 156, 0, "#f8fafc");
+            shot(box.x + box.w + 12, y, -156, 0, "#ddd6fe");
           }
           return;
         }
 
         if (id === "grid") {
-          const holeX = sweepX(5.2, 90);
-          const holeY = sweepY(6.1, 80);
-          for (let x = box.x; x <= box.x + box.w; x += 20) {
-            if (Math.abs(x - holeX) < 54) continue;
-            shot(x, box.y - 12, 0, 124, "#e9d5ff");
+          const holeX = sweepX(7.2, 100);
+          const holeY = sweepY(7.6, 90);
+          for (let x = box.x; x <= box.x + box.w; x += 26) {
+            if (Math.abs(x - holeX) < 86) continue;
+            shot(x, box.y - 12, 0, 108, "#e9d5ff");
           }
-          for (let y = box.y; y <= box.y + box.h; y += 20) {
-            if (Math.abs(y - holeY) < 48) continue;
-            shot(box.x - 12, y, 118, 0, "#ddd6fe");
+          for (let y = box.y; y <= box.y + box.h; y += 26) {
+            if (Math.abs(y - holeY) < 78) continue;
+            shot(box.x - 12, y, 102, 0, "#ddd6fe");
           }
           return;
         }
@@ -7037,9 +7278,9 @@
         }
 
         if (id === "ring" || id === "spiral" || id === "flower") {
-          const n = id === "flower" ? 7 : id === "spiral" ? 16 : 18;
-          const open = t * (id === "spiral" ? -0.85 : 0.95);
-          const wedge = id === "flower" ? 0.95 : 0.85;
+          const n = id === "flower" ? 7 : id === "spiral" ? 14 : 16;
+          const open = t * (id === "spiral" ? -0.7 : 0.78);
+          const wedge = id === "flower" ? 1.15 : 1.25;
           const spd = id === "spiral" ? 112 : 128;
           for (let i = 0; i < n; i++) {
             if (id === "flower" && i === 0) continue;
@@ -7075,20 +7316,20 @@
             ? Math.atan2(safeY - oy, (player.x + bias * 0.4) - ox)
             : 0;
           for (let i = -3; i <= 3; i++) {
-            if (i === 0 || i === 1 && Math.sin(t * 1.15) > 0) continue;
+            if (Math.abs(i) <= 1) continue;
             if (id === "aimed") {
-              const ang = base + i * 0.16;
-              shot(ox, oy, Math.cos(ang) * 168, Math.sin(ang) * 168, "#ddd6fe");
+              const ang = base + i * 0.22;
+              shot(ox, oy, Math.cos(ang) * 150, Math.sin(ang) * 150, "#ddd6fe");
             } else {
-              shot(ox, safeY + i * 26, dir * 210, 0, "#fecaca");
+              shot(ox, safeY + i * 42, dir * 176, 0, "#fecaca");
             }
           }
           return;
         }
 
         if (id === "snake" || id === "helix" || id === "weave") {
-          const spread = id === "snake" ? 0 : 96 + Math.sin(t * 1.4) * 28;
-          const amp = id === "snake" ? box.w * 0.26 : Math.max(40, box.w * 0.5 - spread - 20);
+          const spread = id === "snake" ? 0 : 150 + Math.sin(t * 0.8) * 18;
+          const amp = id === "snake" ? box.w * 0.26 : Math.min(box.w * 0.18, Math.max(50, box.w * 0.5 - spread - 70));
           const mid = cx + Math.sin(t * (id === "snake" ? 0.95 : 0.48)) * amp;
           const xs = id === "snake" ? [mid] : [mid - spread, mid + spread];
           xs.forEach((x, i) => {
@@ -7112,13 +7353,14 @@
         }
 
         if (id === "pendulum") {
-          const ang = Math.sin(t * 0.7) * 1.2;
-          const reachX = box.w * 0.5 - 16;
-          for (let i = 0; i < 9; i++) {
-            const along = (i + 1) / 9;
+          const ang = Math.sin(t * 0.72) * 0.82;
+          const reachX = box.w * 0.3;
+          for (let i = 0; i < 7; i++) {
+            if (i === 3) continue;
+            const along = (i + 1) / 8;
             const px = cx + Math.sin(ang) * reachX * along;
-            const py = box.y + 8 + along * 28;
-            shot(px, py, Math.sin(ang) * 42, 156, "#fecaca");
+            const py = box.y + 30 + along * 34;
+            shot(px, py, Math.sin(ang) * 22, 108, "#fecaca");
           }
           return;
         }
@@ -7138,28 +7380,28 @@
           const n = 13;
           for (let i = 0; i < n; i++) {
             const u = i / (n - 1);
-            if (Math.abs(u - gapU) < 0.1) continue;
+            if (Math.abs(u - gapU) < 0.16) continue;
             const ang = aim - span * 0.5 + span * u;
             shot(src[0], src[1], Math.cos(ang) * 168, Math.sin(ang) * 168, "#fef9c3");
           }
           return;
         }
 
-        const ang = t * 0.5;
-        const hx = cx + Math.cos(ang) * box.w * 0.24;
-        const hy = cy + Math.sin(ang) * box.h * 0.2;
-        for (let i = 0; i < 14; i++) {
-          const a = t * 0.4 + (Math.PI * 2 * i) / 14;
-          if (Math.abs(soulAngDiff(a, ang)) < 0.7) continue;
-          shot(cx, cy, Math.cos(a) * 120, Math.sin(a) * 120, "#fecaca");
+        const ang = t * 0.42;
+        const hx = cx + Math.cos(ang) * box.w * 0.2;
+        const hy = cy + Math.sin(ang) * box.h * 0.16;
+        for (let i = 0; i < 12; i++) {
+          const a = t * 0.32 + (Math.PI * 2 * i) / 12;
+          if (Math.abs(soulAngDiff(a, ang)) < 1.15) continue;
+          shot(cx, cy, Math.cos(a) * 108, Math.sin(a) * 108, "#fecaca");
         }
-        for (let x = box.x; x <= box.x + box.w; x += 22) {
-          if (Math.abs(x - hx) < 56) continue;
-          shot(x, box.y - 12, 0, 176, "#f5f3ff");
+        for (let x = box.x; x <= box.x + box.w; x += 28) {
+          if (Math.abs(x - hx) < 92) continue;
+          shot(x, box.y - 12, 0, 140, "#f5f3ff");
         }
-        for (let y = box.y; y <= box.y + box.h; y += 22) {
-          if (Math.abs(y - hy) < 50) continue;
-          shot(box.x - 12, y, 150, 0, "#fde68a");
+        for (let y = box.y; y <= box.y + box.h; y += 28) {
+          if (Math.abs(y - hy) < 84) continue;
+          shot(box.x - 12, y, 128, 0, "#fde68a");
         }
       }
 
