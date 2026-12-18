@@ -6131,7 +6131,7 @@
       }
 
       function makeCosmicBeing() {
-        const bar = 15000;
+        const bar = 100000;
         return {
           archetype: "cosmic_being",
           bossName: "THE COSMIC BEING",
@@ -7714,138 +7714,388 @@
         ctx.restore();
       }
 
-      const P3_NAMES = ["MARCH", "SPIRAL GATE", "KNIVES", "SHIFTING CROSS", "CRUEL RING", "SERPENT", "PINCH", "STARFALL", "PENDULUM"];
+      function p3Heat(e) {
+        const lost = Math.max(0, (e.barsMax || 10) - e.barsRemaining);
+        return {
+          lost,
+          spd: 1 + lost * 0.12,
+          dmg: 1 + lost * 0.26,
+          gap: Math.max(112, 206 - lost * 9),
+        };
+      }
 
-      function p3Shot(x, y, vx, vy, color, life) {
+      function p3Shot(x, y, vx, vy, color, life, damage) {
         enemyBullets.push({
           x, y, vx, vy,
-          radius: 5.3,
-          damage: 14,
+          radius: 5.1,
+          damage: damage || 12,
           color: color || "#e9d5ff",
-          maxLife: life || 2.45,
+          maxLife: life || 2.2,
           age: 0,
           cosmicWard: true,
         });
       }
 
-      function stepCosmicPhase3(e, dt) {
-        if (!player || e.barsRemaining <= 1) return;
-        const kind = Math.max(0, Math.min(8, (e.barsMax || 10) - e.barsRemaining));
-        if (!e.p3 || e.p3.kind !== kind) {
-          e.p3 = { kind, mode: "windup", t: 0, told: false, shotAt: -1, side: 1 };
+      function ensureP3Storm(e) {
+        if (e.storm) return e.storm;
+        const stg = stageRect();
+        e.storm = {
+          wallCd: 0.85,
+          cometCd: 1.35,
+          blastCd: 1.05,
+          serpent: {
+            x: stg.x + stg.w * 0.7,
+            y: stg.y + stg.h * 0.22,
+            ang: Math.PI * 0.75,
+            phase: "wander",
+            t: 0,
+            lockAng: Math.PI,
+            tx: stg.x + stg.w * 0.32,
+            ty: stg.y + stg.h * 0.62,
+            aimX: player ? player.x : stg.x,
+            aimY: player ? player.y : stg.y,
+            hit: false,
+            bodyCd: 0,
+          },
+          blasters: [],
+          comets: [],
+        };
+        return e.storm;
+      }
+
+      function p3Reach(x, y, ang) {
+        const stg = stageRect();
+        const dx = Math.cos(ang);
+        const dy = Math.sin(ang);
+        let best = 40;
+        for (let i = 0; i < 48; i++) {
+          const px = x + dx * best;
+          const py = y + dy * best;
+          if (px < stg.x - 80 || px > stg.x + stg.w + 80 || py < stg.y - 80 || py > stg.y + stg.h + 80) break;
+          best += 48;
         }
-        const p = e.p3;
-        if (e.cosmicTransform > 0) return;
-        p.t += dt;
-        if (p.mode === "windup") {
-          if (!p.told) {
-            p.told = true;
-            p.side = Math.random() < 0.5 ? -1 : 1;
-            spawnFloatingText(e.x, e.y - e.bodyRadius - 18, P3_NAMES[kind], "#e9d5ff", true);
-          }
-          if (p.t >= 0.85) {
-            p.mode = "fire";
-            p.t = 0;
-            p.shotAt = -1;
-          }
-          return;
+        return best;
+      }
+
+      function spawnP3Walls(heat) {
+        if (enemyBullets.length > 520) return;
+        const stg = stageRect();
+        const period = Math.max(10.5, 17.5 - heat.lost * 0.72);
+        const holeX = stg.x + 80 + soulTri(elapsed, period) * Math.max(100, stg.w - 160);
+        const holeY = stg.y + 70 + soulTri(elapsed + period * 0.37, period) * Math.max(90, stg.h - 140);
+        const gapX = heat.gap * 0.5;
+        const gapY = heat.gap * 0.45;
+        const half = period * 0.5;
+        const vx = (stg.w * 2.6) / half;
+        const vy = (stg.h * 2.4) / half;
+        const dmg = Math.max(8, Math.round(10 * heat.dmg));
+        const step = 34;
+        const life = Math.min(3.4, half * 0.42);
+        for (let x = stg.x; x <= stg.x + stg.w; x += step) {
+          if (Math.abs(x - holeX) < gapX) continue;
+          p3Shot(x, stg.y - 28, 0, vy, "#e9d5ff", life, dmg);
+          if (heat.lost >= 4) p3Shot(x, stg.y + stg.h + 28, 0, -vy, "#c4b5fd", life, dmg);
         }
-        if (p.mode === "fire") {
-          const n = Math.floor(p.t / 0.26);
-          if (n !== p.shotAt && n < 6) {
-            p.shotAt = n;
-            releasePhase3Burst(e, kind, n, p.t);
-          }
-          if (p.t >= 1.7) {
-            p.mode = "rest";
-            p.t = 0;
-            spawnFloatingText(player.x, player.y - 34, "5S OPENING", "#86efac", false);
-          }
-          return;
-        }
-        if (p.t >= 5) {
-          p.mode = "windup";
-          p.t = 0;
-          p.told = false;
+        const fromLeft = soulTri(elapsed, period) < 0.5;
+        const ox = fromLeft ? stg.x - 28 : stg.x + stg.w + 28;
+        const dir = fromLeft ? 1 : -1;
+        for (let y = stg.y; y <= stg.y + stg.h; y += step) {
+          if (Math.abs(y - holeY) < gapY) continue;
+          p3Shot(ox, y, dir * vx, 0, "#fde68a", life * 0.92, dmg);
         }
       }
 
-      function releasePhase3Burst(e, kind, n, t) {
+      function spawnP3Comet(storm, heat) {
+        if (storm.comets.length >= 3) return;
         const stg = stageRect();
-        const col = ["#e9d5ff", "#c4b5fd", "#f0abfc", "#fde68a", "#67e8f9", "#fb7185", "#f8fafc", "#a78bfa", "#f9a8d4"][kind];
-        const hb = player.hitboxRadius || 16;
-        const u = n / 5;
-        const side = (e.p3 && e.p3.side) || 1;
-        if (kind === 0 || kind === 6) {
-          const hole = stg.x + stg.w * 0.5 + (u - 0.5) * stg.w * 0.2 * side;
-          const gap = hb + (kind === 6 ? 52 : 64);
-          for (let x = stg.x; x <= stg.x + stg.w; x += kind === 6 ? 32 : 26) {
-            if (Math.abs(x - hole) < gap) continue;
-            p3Shot(x, stg.y - 18, 0, kind === 6 ? 210 : 270, col, 2.35);
-            if (kind === 6) p3Shot(x, stg.y + stg.h + 18, 0, -210, "#fbcfe8", 2.35);
+        const edge = Math.floor(Math.random() * 4);
+        let x, y;
+        if (edge === 0) { x = stg.x + Math.random() * stg.w; y = stg.y - 36; }
+        else if (edge === 1) { x = stg.x + stg.w + 36; y = stg.y + Math.random() * stg.h; }
+        else if (edge === 2) { x = stg.x + Math.random() * stg.w; y = stg.y + stg.h + 36; }
+        else { x = stg.x - 36; y = stg.y + Math.random() * stg.h; }
+        const ang = Math.atan2((stg.y + stg.h * 0.5) - y, (stg.x + stg.w * 0.5) - x) + (Math.random() - 0.5) * 1.7;
+        storm.comets.push({
+          x, y, ang,
+          t: 0,
+          fuse: 0.4 + Math.random() * 0.95,
+          spd: (220 + Math.random() * 90) * heat.spd,
+          dead: false,
+        });
+      }
+
+      function burstP3Comet(c, heat) {
+        if (c.burst) return;
+        c.burst = true;
+        c.dead = true;
+        const room = 920 - enemyBullets.length;
+        if (room < 40) return;
+        const n = Math.min(240, room);
+        const wedge = 1.32;
+        const open = Math.random() * Math.PI * 2;
+        const dmg = Math.max(8, Math.round(9 * heat.dmg));
+        for (let i = 0; i < n; i++) {
+          const a = (Math.PI * 2 * i) / n;
+          if (Math.abs(soulAngDiff(a, open)) < wedge * 0.5) continue;
+          const spd = (110 + (i % 5) * 28 + (i / n) * 80) * Math.min(1.8, heat.spd);
+          p3Shot(c.x, c.y, Math.cos(a) * spd, Math.sin(a) * spd, i % 2 ? "#fde68a" : "#e9d5ff", 1.55, dmg);
+        }
+        playSfx("rift_fire");
+        triggerScreenShake(8, 0.16);
+      }
+
+      function spawnP3Blasters(storm, heat) {
+        if (storm.blasters.length >= 5) return;
+        const stg = stageRect();
+        const count = heat.lost >= 6 ? 3 : heat.lost >= 3 ? 2 : 1;
+        const inset = 16;
+        for (let i = 0; i < count; i++) {
+          if (storm.blasters.length >= 5) break;
+          const side = Math.floor(Math.random() * 4);
+          const u = 0.16 + Math.random() * 0.68;
+          let x, y;
+          if (side === 0) { x = stg.x + stg.w * u; y = stg.y + inset; }
+          else if (side === 1) { x = stg.x + stg.w - inset; y = stg.y + stg.h * u; }
+          else if (side === 2) { x = stg.x + stg.w * u; y = stg.y + stg.h - inset; }
+          else { x = stg.x + inset; y = stg.y + stg.h * u; }
+          storm.blasters.push({
+            kind: "rift",
+            x, y,
+            phase: i ? "wait" : "open",
+            t: 0,
+            delay: i * 0.2,
+            open: Math.max(0.5, 0.9 - heat.lost * 0.035),
+            fire: Math.max(0.4, 0.58 - heat.lost * 0.012),
+            close: 0.16,
+            ang: player ? Math.atan2(player.y - y, player.x - x) : 0,
+            lockAng: 0,
+            aimX: player ? player.x : x,
+            aimY: player ? player.y : y,
+            half: 22 + heat.lost * 1.5,
+            len: 900,
+            tick: 0,
+            dead: false,
+          });
+        }
+        playSfx("rift_open");
+      }
+
+      function stepP3Blaster(h, dt, heat) {
+        if (h.phase === "wait") {
+          h.delay -= dt;
+          if (player) h.ang = Math.atan2(player.y - h.y, player.x - h.x);
+          if (h.delay <= 0) {
+            h.phase = "open";
+            h.t = 0;
+            h.aimX = player ? player.x : h.x;
+            h.aimY = player ? player.y : h.y;
           }
           return;
         }
-        if (kind === 2) {
-          const holeY = stg.y + stg.h * 0.58 + (u - 0.5) * stg.h * 0.26;
-          const fromLeft = n % 2 === 0;
-          const x = fromLeft ? stg.x - 16 : stg.x + stg.w + 16;
-          const dir = fromLeft ? 1 : -1;
-          for (let y = stg.y + 8; y < stg.y + stg.h - 8; y += 30) {
-            if (Math.abs(y - holeY) < hb + 50) continue;
-            p3Shot(x, y, dir * 300, 0, col, 2.3);
+        h.t += dt;
+        if (h.phase === "open") {
+          const follow = 1 - Math.exp(-0.7 * dt);
+          const tx = player ? player.x : h.aimX;
+          const ty = player ? player.y : h.aimY;
+          h.aimX += (tx - h.aimX) * follow;
+          h.aimY += (ty - h.aimY) * follow;
+          h.ang = Math.atan2(h.aimY - h.y, h.aimX - h.x);
+          h.len = p3Reach(h.x, h.y, h.ang);
+          if (h.t >= h.open) {
+            h.phase = "fire";
+            h.t = 0;
+            h.lockAng = h.ang;
+            h.len = p3Reach(h.x, h.y, h.lockAng);
+            playSfx("rift_fire");
           }
+        } else if (h.phase === "fire") {
+          h.tick -= dt;
+          if (player && h.tick <= 0 && distToRay(player.x, player.y, h.x, h.y, h.lockAng, h.len) <= h.half + (player.hitboxRadius || 14)) {
+            h.tick = 0.16;
+            damagePlayer(Math.max(6, Math.round(7 * heat.dmg)));
+          }
+          if (h.t >= h.fire) {
+            h.phase = "close";
+            h.t = 0;
+          }
+        } else if (h.t >= h.close) h.dead = true;
+      }
+
+      function stepP3Serpent(h, dt, heat) {
+        const stg = stageRect();
+        h.t += dt;
+        h.bodyCd = (h.bodyCd || 0) - dt;
+        const hitR = 40 + heat.lost * 2.6;
+        if (h.phase === "wander") {
+          const dx = h.tx - h.x;
+          const dy = h.ty - h.y;
+          const dist = Math.hypot(dx, dy) || 1;
+          h.ang = Math.atan2(dy, dx);
+          const spd = 138 * heat.spd;
+          h.x += (dx / dist) * spd * dt;
+          h.y += (dy / dist) * spd * dt;
+          if (dist < 56 || h.t > 2.15) {
+            h.phase = "lock";
+            h.t = 0;
+            h.aimX = player ? player.x : h.x;
+            h.aimY = player ? player.y : h.y;
+            playSfx("serpent_charge");
+          }
+        } else if (h.phase === "lock") {
+          const follow = 1 - Math.exp(-0.48 * dt);
+          if (player) {
+            h.aimX += (player.x - h.aimX) * follow;
+            h.aimY += (player.y - h.aimY) * follow;
+          }
+          h.ang = Math.atan2(h.aimY - h.y, h.aimX - h.x);
+          if (h.t >= Math.max(1.28, 1.95 - heat.lost * 0.05)) {
+            h.phase = "lunge";
+            h.t = 0;
+            h.lockAng = h.ang;
+            h.hit = false;
+            playSfx("serpent_lunge");
+            triggerScreenShake(8, 0.18);
+          }
+        } else if (h.phase === "lunge") {
+          const rush = (860 + heat.lost * 36) * Math.min(1.4, heat.spd);
+          h.ang = h.lockAng;
+          h.x += Math.cos(h.lockAng) * rush * dt;
+          h.y += Math.sin(h.lockAng) * rush * dt;
+          if (player && !h.hit && distToRay(player.x, player.y, h.x, h.y, h.lockAng + Math.PI, 720) <= hitR + (player.hitboxRadius || 14)) {
+            h.hit = true;
+            damagePlayer(Math.max(36, Math.round(48 * heat.dmg)));
+          }
+          if (h.t >= 0.5) {
+            h.phase = "wander";
+            h.t = 0;
+            h.tx = stg.x + 140 + Math.random() * Math.max(80, stg.w - 280);
+            h.ty = stg.y + 110 + Math.random() * Math.max(80, stg.h - 220);
+          }
+        }
+        h.x = Math.max(stg.x - 40, Math.min(stg.x + stg.w + 40, h.x));
+        h.y = Math.max(stg.y - 40, Math.min(stg.y + stg.h + 40, h.y));
+        if (h.phase !== "lunge" && player && h.bodyCd <= 0) {
+          const body = h.phase === "lock" ? hitR * 0.62 : hitR * 0.55;
+          if (distToRay(player.x, player.y, h.x, h.y, h.ang + Math.PI, 520) <= body + (player.hitboxRadius || 14)) {
+            h.bodyCd = 0.5;
+            damagePlayer(Math.max(12, Math.round(16 * heat.dmg)));
+          }
+        }
+      }
+
+      function stepP3Comet(c, dt, heat) {
+        c.t += dt;
+        c.x += Math.cos(c.ang) * c.spd * dt;
+        c.y += Math.sin(c.ang) * c.spd * dt;
+        const stg = stageRect();
+        const outside = c.x < stg.x - 70 || c.x > stg.x + stg.w + 70 || c.y < stg.y - 70 || c.y > stg.y + stg.h + 70;
+        if (player && Math.hypot(player.x - c.x, player.y - c.y) <= 28 + (player.hitboxRadius || 14)) {
+          damagePlayer(Math.max(18, Math.round(26 * heat.dmg)));
+          burstP3Comet(c, heat);
           return;
         }
-        if (kind === 3) {
-          const cx = stg.x + stg.w * (0.38 + u * 0.24);
-          const cy = stg.y + stg.h * (0.48 + Math.sin(n * 0.9) * 0.06);
-          const lane = hb + 46;
-          for (let x = stg.x; x <= stg.x + stg.w; x += 34) {
-            if (Math.abs(x - cx) < lane) continue;
-            p3Shot(x, cy - stg.h * 0.55, 0, 250, col, 2.3);
+        if (c.t >= c.fuse || (c.t > 0.25 && outside)) burstP3Comet(c, heat);
+      }
+
+      function stepCosmicPhase3(e, dt) {
+        if (!player) return;
+        const heat = p3Heat(e);
+        const storm = ensureP3Storm(e);
+        e.p3Heat = heat.lost;
+        storm.wallCd -= dt;
+        if (storm.wallCd <= 0) {
+          storm.wallCd = Math.max(0.3, 0.76 / heat.spd);
+          spawnP3Walls(heat);
+        }
+        storm.cometCd -= dt;
+        if (storm.cometCd <= 0) {
+          storm.cometCd = Math.max(1.05, 3.05 / heat.spd);
+          spawnP3Comet(storm, heat);
+        }
+        storm.blastCd -= dt;
+        if (storm.blastCd <= 0) {
+          storm.blastCd = Math.max(0.95, 2.45 / heat.spd);
+          spawnP3Blasters(storm, heat);
+        }
+        stepP3Serpent(storm.serpent, dt, heat);
+        storm.blasters.forEach((h) => stepP3Blaster(h, dt, heat));
+        storm.comets.forEach((c) => { if (!c.dead) stepP3Comet(c, dt, heat); });
+        storm.blasters = storm.blasters.filter((h) => !h.dead);
+        storm.comets = storm.comets.filter((c) => !c.dead);
+      }
+
+      function drawP3Storm(e) {
+        const storm = e.storm;
+        if (!storm) return;
+        const s = storm.serpent;
+        if (s) {
+          const heatLost = e.p3Heat || 0;
+          const hitR = 40 + heatLost * 2.6;
+          const ang = s.phase === "lunge" ? s.lockAng : s.ang;
+          const len = s.phase === "lunge" ? 680 : 460;
+          ctx.save();
+          ctx.lineCap = "round";
+          ctx.strokeStyle = "rgba(196, 181, 253, 0.35)";
+          ctx.lineWidth = hitR * 1.7;
+          ctx.beginPath();
+          ctx.moveTo(s.x, s.y);
+          ctx.lineTo(s.x - Math.cos(ang) * len, s.y - Math.sin(ang) * len);
+          ctx.stroke();
+          ctx.strokeStyle = "#f5f3ff";
+          ctx.lineWidth = 4;
+          const coils = 18;
+          ctx.beginPath();
+          for (let i = 0; i <= coils; i++) {
+            const u = i / coils;
+            const side = ang + Math.PI / 2;
+            const wiggle = Math.sin(u * 9 - elapsed * 6) * (s.phase === "lunge" ? 10 : 26) * (1 - u);
+            const px = s.x - Math.cos(ang) * u * len + Math.cos(side) * wiggle;
+            const py = s.y - Math.sin(ang) * u * len + Math.sin(side) * wiggle;
+            if (i === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
           }
-          for (let y = stg.y; y <= stg.y + stg.h; y += 34) {
-            if (Math.abs(y - cy) < lane) continue;
-            p3Shot(cx - stg.w * 0.55, y, 250, 0, "#fde68a", 2.3);
+          ctx.stroke();
+          if (s.phase === "lock") {
+            const reach = p3Reach(s.x, s.y, s.ang);
+            ctx.globalAlpha = 0.35 + 0.4 * Math.min(1, s.t / 1.4);
+            ctx.strokeStyle = "#fecaca";
+            ctx.setLineDash([16, 12]);
+            ctx.lineWidth = hitR * 1.15;
+            ctx.beginPath();
+            ctx.moveTo(s.x, s.y);
+            ctx.lineTo(s.x + Math.cos(s.ang) * reach, s.y + Math.sin(s.ang) * reach);
+            ctx.stroke();
+            ctx.setLineDash([]);
           }
-          return;
+          ctx.globalAlpha = 1;
+          const glow = ctx.createRadialGradient(s.x, s.y, 6, s.x, s.y, hitR + 18);
+          glow.addColorStop(0, "#ffffff");
+          glow.addColorStop(0.45, "#e9d5ff");
+          glow.addColorStop(1, "rgba(124,58,237,0)");
+          ctx.fillStyle = glow;
+          ctx.beginPath();
+          ctx.arc(s.x, s.y, hitR + 18, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
         }
-        if (kind === 1 || kind === 4 || kind === 7) {
-          const open = kind === 7
-            ? t * 0.5 * side
-            : Math.atan2((stg.y + stg.h * 0.62 + Math.sin(t * 0.75) * stg.h * 0.08) - e.y, (stg.x + stg.w * 0.5 + Math.cos(t * 0.7) * stg.w * 0.1) - e.x);
-          const wedge = kind === 1 ? 0.95 : kind === 7 ? 1.15 : 1.05;
-          const count = kind === 1 ? 18 : 16;
-          const spin = kind === 1 ? n * 0.38 : kind === 7 ? n * 0.22 : 0;
-          for (let i = 0; i < count; i++) {
-            const ang = spin + (Math.PI * 2 * i) / count + (kind === 1 ? t * 0.15 : 0);
-            if (Math.abs(soulAngDiff(ang, open)) < wedge * 0.5) continue;
-            const sp = (kind === 7 ? 150 : 168) + (i % 3) * 10;
-            p3Shot(
-              e.x + Math.cos(ang) * (e.bodyRadius + 18),
-              e.y + Math.sin(ang) * (e.bodyRadius + 18),
-              Math.cos(ang) * sp, Math.sin(ang) * sp, col, 2.7
-            );
-          }
-          return;
-        }
-        if (kind === 5) {
-          const x = stg.x + stg.w * 0.5 + Math.sin(t * 1.05) * stg.w * 0.12;
-          for (let k = -2; k <= 2; k++) p3Shot(x + k * 20, stg.y - 16, 0, 230, col, 2.6);
-          return;
-        }
-        const sweep = Math.sin(t * 0.85) * 0.55;
-        const base = -Math.PI / 2 + sweep;
-        for (let i = 0; i < 8; i++) {
-          const ang = base + (i - 3.5) * 0.07;
-          const sp = 200 + i * 8;
-          p3Shot(
-            e.x + Math.cos(ang) * (e.bodyRadius + 22),
-            e.y + Math.sin(ang) * (e.bodyRadius + 22),
-            Math.cos(ang) * sp, Math.sin(ang) * sp, col, 2.5
-          );
-        }
+        storm.blasters.forEach((h) => drawVoidRift(h));
+        storm.comets.forEach((c) => {
+          ctx.save();
+          ctx.globalCompositeOperation = "lighter";
+          const glow = ctx.createRadialGradient(c.x, c.y, 4, c.x, c.y, 36);
+          glow.addColorStop(0, "#ffffff");
+          glow.addColorStop(0.4, "#fde68a");
+          glow.addColorStop(1, "rgba(125,211,252,0)");
+          ctx.fillStyle = glow;
+          ctx.beginPath();
+          ctx.arc(c.x, c.y, 36, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = "#fff";
+          ctx.beginPath();
+          ctx.arc(c.x, c.y, 8, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        });
       }
 
       function drawCosmicEnergyBody(e) {
@@ -8407,10 +8657,7 @@
       function breakBossBar(enemy) {
         enemy.barsRemaining -= 1;
         enemy.phase = (enemy.phase || 1) + 1;
-        if (enemy.cosmicBeing) {
-          const lost = enemy.barsMax - enemy.barsRemaining;
-          enemy.barMaxHp = Math.round(15000 * (1 + lost * 0.45));
-        }
+        if (enemy.cosmicBeing) enemy.barMaxHp = 100000;
         enemy.hp = enemy.barMaxHp;
         for (const m of enemy.modules || []) {
           m.dead = false;
@@ -8431,7 +8678,7 @@
         }
         spawnExplosion(enemy.x, enemy.y, COLORS.gold, 38);
         const label = enemy.cosmicBeing
-          ? (enemy.barsRemaining === 1 ? `LAST BAR  //  ${enemy.barMaxHp} HP` : `BAR ${enemy.barsRemaining}  //  ${enemy.barMaxHp} HP`)
+          ? (enemy.barsRemaining === 1 ? "LAST BAR  //  THE STORM" : `BAR ${enemy.barsRemaining}  //  THE STORM QUICKENS`)
           : sealed
           ? "TRANSFORM // INVULNERABLE (2S)"
           : `PHASE ${enemy.phase} // INVULNERABLE (2.5S)!`;
@@ -12687,7 +12934,7 @@
             e.attackTimer = Math.max(floor, (e.isBoss ? 0.95 * bossPhaseRate : e.isElite ? 1.65 : 2.15) * rateMult * (e.isBoss ? (e.fireRateScale || 1) : 1));
           }
 
-          if (e.cosmicBeing && e.barsRemaining > 1) stepCosmicPhase3(e, dt);
+          if (e.cosmicBeing) stepCosmicPhase3(e, dt);
 
           // Prism Sovereign phase-3 laser beam attack state machine
           if (e.isBoss && e.archetype === "boss_prism_sovereign") {
@@ -12755,7 +13002,6 @@
           }
 
           if (e.isBoss) tickBossFields(e, dt);
-          if (e.cosmicBeing && e.cosmicCrown && e.barsRemaining === 1) stepCosmicCrown(e, dt);
           nextEnemies.push(e);
         }
         enemies = nextEnemies;
@@ -15906,6 +16152,7 @@
 
         if (e.cosmicBeing) {
           drawCosmicEnergyBody(e);
+          drawP3Storm(e);
           if (e.barsRemaining === 1) drawCosmicCrown(e);
           if (e.cosmicTransform > 0) {
             ctx.save();
@@ -16189,10 +16436,7 @@
           if (abyssal.phase === 0) phaseLabel = "THE STRAIN WAKES  " + Math.max(0, 10 - abyssal.clock).toFixed(1) + "S";
           else if (abyssal.phase === 1) phaseLabel = "FORM " + (abyssal.form + 1) + "/6";
           else if (abyssal.phase === 2) phaseLabel = "PHASE II";
-          else if (being.p3 && being.barsRemaining > 1 && being.p3.mode === "rest") phaseLabel = "OPENING " + Math.max(0, Math.ceil(5 - being.p3.t)) + "S";
-          else if (being.cosmicBerserk) phaseLabel = "BERSERK";
-          else if (being.cosmicCrown) phaseLabel = "THE CROWN";
-          else phaseLabel = "NO MERCY  BAR " + (being.barsRemaining || 0) + "/10";
+          else if (being.cosmicBeing) phaseLabel = "NO MERCY  BAR " + (being.barsRemaining || 0) + "/10  ·  STORM " + ((being.p3Heat || 0) + 1);
           fightLabel = phaseLabel + " · SCORE " + score.toLocaleString();
         }
         ctx.fillText(fightLabel, LOGICAL_WIDTH / 2, 14);
