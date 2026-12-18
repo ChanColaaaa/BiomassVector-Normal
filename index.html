@@ -6841,12 +6841,12 @@
       function burstComet(h) {
         const origin = cometRingOrigin(h);
         const open = cometRingGap(h);
-        const n = 16;
+        const n = 48;
         const wedge = 1.2;
         for (let i = 0; i < n; i++) {
           const a = (Math.PI * 2 * i) / n;
           if (Math.abs(soulAngDiff(a, open)) < wedge * 0.5) continue;
-          const spd = 108 + (i / n) * 86;
+          const spd = 96 + (i % 3) * 42 + (i / n) * 70;
           soulShot(origin.x, origin.y, Math.cos(a) * spd, Math.sin(a) * spd, "#fde68a", 3.4, 4.8);
         }
       }
@@ -7305,23 +7305,32 @@
         const sweepX = (period, margin) => box.x + margin + soulTri(t, period) * (box.w - margin * 2);
         const sweepY = (period, margin) => box.y + margin + soulTri(t, period) * (box.h - margin * 2);
 
-        if (id === "walls" || id === "curtain") {
-          const holeX = sweepX(id === "curtain" ? 7.6 : 7.2, 90);
-          const gap = id === "curtain" ? 132 : 150;
-          const step = id === "curtain" ? 16 : 18;
-          for (let x = box.x; x <= box.x + box.w; x += step) {
+        if (id === "walls") {
+          const holeX = sweepX(7.2, 90);
+          const gap = 150;
+          for (let x = box.x; x <= box.x + box.w; x += 18) {
             if (Math.abs(x - holeX) < gap * 0.5) continue;
-            shot(x, box.y - 16, 0, id === "curtain" ? 188 : 214, id === "curtain" ? "#e9d5ff" : "#f8fafc");
+            shot(x, box.y - 16, 0, 214, "#f8fafc");
           }
-          if (id === "curtain") {
-            const holeY = sweepY(7.2, 70);
-            const fromLeft = soulTri(t, 7.2) < 0.5;
-            const ox = fromLeft ? box.x - 16 : box.x + box.w + 16;
-            const dir = fromLeft ? 1 : -1;
-            for (let y = box.y; y <= box.y + box.h; y += 18) {
-              if (Math.abs(y - holeY) < 120 * 0.5) continue;
-              shot(ox, y, dir * 176, 0, "#fde68a");
-            }
+          return;
+        }
+
+        if (id === "curtain") {
+          const period = 8;
+          const holeX = sweepX(period, 80);
+          const holeY = sweepY(period, 52);
+          const fallGap = 214;
+          const sideGap = 200;
+          for (let x = box.x; x <= box.x + box.w; x += 16) {
+            if (Math.abs(x - holeX) < fallGap * 0.5) continue;
+            shot(x, box.y - 16, 0, 188, "#e9d5ff");
+          }
+          const fromLeft = soulTri(t, period) < 0.5;
+          const ox = fromLeft ? box.x - 16 : box.x + box.w + 16;
+          const dir = fromLeft ? 1 : -1;
+          for (let y = box.y; y <= box.y + box.h; y += 18) {
+            if (Math.abs(y - holeY) < sideGap * 0.5) continue;
+            shot(ox, y, dir * 300, 0, "#fde68a");
           }
           return;
         }
